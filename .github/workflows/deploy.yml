@@ -1,0 +1,58 @@
+name: Build and deploy
+
+# Refreshes the option-chain snapshots and redeploys the site to GitHub Pages:
+#   - on every push to main
+#   - every 30 minutes during U.S. market hours, plus once after the close
+#   - on demand (Actions tab -> "Build and deploy" -> Run workflow)
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/30 13-21 * * 1-5"
+    - cron: "20 22 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - id: pages
+        uses: actions/configure-pages@v6
+
+      - name: Install Yahoo Finance fallback (optional)
+        run: pip install --quiet yfinance || echo "yfinance unavailable; Cboe only"
+
+      - name: Fetch option chains and Treasury rates
+        run: >
+          python scripts/fetch_data.py site/data
+          --previous "${{ steps.pages.outputs.base_url }}/data"
+          --site-url "${{ steps.pages.outputs.base_url }}"
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
